@@ -26,7 +26,20 @@ jobs:
           gradle-version: "9.5.1"
 
       - name: Unpack mod project
-        run: unzip -q physics-realism-fabric-0.2.zip -d project
+        run: unzip -q physrealism-fabric-26.2.zip -d project
+
+      - name: Set release version
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          build_file = Path("project/build.gradle")
+          build = build_file.read_text()
+          old_version = "version = '0.1.0'"
+          if build.count(old_version) != 1:
+              raise SystemExit("Expected exactly one version declaration for 0.1.0")
+          build_file.write_text(build.replace(old_version, "version = '0.3.0'"))
+          PY
 
       - name: Build mod
         working-directory: project
@@ -35,7 +48,8 @@ jobs:
       - name: Read mod version
         id: mod
         run: |
-          version="$(jq -er '.version | strings | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' project/src/main/resources/fabric.mod.json)"
+          version="$(sed -n "s/^version = '\\([0-9.]*\\)'$/\\1/p" project/build.gradle)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
