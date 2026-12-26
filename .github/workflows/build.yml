@@ -3,12 +3,12 @@ name: Build Fabric mod
 on:
   push:
     paths:
-      - "physics-realism-fabric-26.2.zip"
+      - "physics-realism-fabric-0.2.zip"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -32,8 +32,29 @@ jobs:
         working-directory: project
         run: gradle build --stacktrace
 
+      - name: Read mod version
+        id: mod
+        run: |
+          version="$(jq -er '.version | strings | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' project/src/main/resources/fabric.mod.json)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: physics-realism-mod
+          name: physics-realism-${{ steps.mod.outputs.version }}
           path: project/build/libs/*.jar
           if-no-files-found: error
+
+      - name: Publish JAR to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.mod.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            gh release upload "$tag" project/build/libs/*.jar --clobber
+          else
+            gh release create "$tag" project/build/libs/*.jar \
+              --target "$GITHUB_SHA" \
+              --title "Physics Realism $tag" \
+              --notes "Fabric mod for Minecraft 26.2."
+          fi
