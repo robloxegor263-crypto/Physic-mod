@@ -6,7 +6,7 @@
 
 - `*-zip-project.jar` — сборка Java-проекта из загруженного ZIP.
 - `*-mcaddon-port.jar` — та же Java-реализация с текстурами Bedrock, сопоставленными с используемыми Java-блоками/предметами, и дополнительными ресурсами из `.mcaddon`.
-- `*-hazards.jar` — сборка Java-проекта из архива `physrealism-fabric-26_2-hazards.zip`.
+- `*-big.jar` — сборка Java-проекта из архива `physrealism-fabric-26_2-big.zip`.
 
 Это альтернативные варианты одного мода; не устанавливай их одновременно. `mcaddon-port` не включает Bedrock JavaScript и не является полным переносом поведения аддона.
 
