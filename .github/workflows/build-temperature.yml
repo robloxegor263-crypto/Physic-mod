@@ -39,6 +39,19 @@ jobs:
           if build.count(old_version) != 1:
               raise SystemExit(f"Expected one version declaration in {build_file}")
           build_file.write_text(build.replace(old_version, "version = '1.4.0'"))
+
+          settings_file = Path("project/src/main/java/dev/physrealism/mc/Settings.java")
+          settings = settings_file.read_text()
+          if "public static List<String> keys()" not in settings:
+              insertion_point = "    public static double get(String key) {"
+              if settings.count(insertion_point) != 1:
+                  raise SystemExit(f"Could not find Settings.get in {settings_file}")
+              accessor = (
+                  "    public static List<String> keys() {\n"
+                  "        return List.copyOf(OPTIONS.keySet());\n"
+                  "    }\n\n"
+              )
+              settings_file.write_text(settings.replace(insertion_point, accessor + insertion_point))
           PY
 
       - name: Build Fabric mod
