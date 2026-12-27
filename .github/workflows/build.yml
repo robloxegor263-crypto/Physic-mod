@@ -3,7 +3,9 @@ name: Build Fabric mod
 on:
   push:
     paths:
-      - "physrealism-fabric-26.2-upd7.zip"
+      - "physrealism-fabric-26.2-upd8.zip"
+      - "Physics_Realism_5_18.mcaddon"
+      - "scripts/prepare_mcaddon_port.py"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -26,49 +28,74 @@ jobs:
           gradle-version: "9.5.1"
 
       - name: Unpack mod project
-        run: unzip -q physrealism-fabric-26.2-upd7.zip -d project
+        run: unzip -q physrealism-fabric-26.2-upd8.zip -d project
 
-      - name: Set release version
+      - name: Prepare Java and Bedrock-resource projects
         run: |
+          python3 scripts/prepare_mcaddon_port.py \
+            --project project \
+            --output mcaddon-port \
+            --mcaddon Physics_Realism_5_18.mcaddon
           python3 - <<'PY'
           from pathlib import Path
 
-          build_file = Path("project/build.gradle")
-          build = build_file.read_text()
-          old_version = "version = '0.1.0'"
-          if build.count(old_version) != 1:
-              raise SystemExit("Expected exactly one version declaration for 0.1.0")
-          build_file.write_text(build.replace(old_version, "version = '0.8.0'"))
+          projects = (Path("project"), Path("mcaddon-port"))
+          for root in projects:
+              build_file = root / "build.gradle"
+              build = build_file.read_text()
+              old_version = "version = '0.1.0'"
+              if build.count(old_version) != 1:
+                  raise SystemExit(f"Expected one version declaration in {build_file}")
+              build_file.write_text(build.replace(old_version, "version = '0.9.0'"))
 
-          settings_file = Path("project/src/main/java/dev/physrealism/mc/Settings.java")
-          settings = settings_file.read_text()
-          if "public static List<String> keys()" not in settings:
-              insertion_point = "    public static double get(String key) {"
-              if settings.count(insertion_point) != 1:
-                  raise SystemExit("Could not find the Settings.get method")
-              accessor = (
-                  "    public static List<String> keys() {\n"
-                  "        return List.copyOf(OPTIONS.keySet());\n"
-                  "    }\n\n"
-              )
-              settings_file.write_text(settings.replace(insertion_point, accessor + insertion_point))
+              settings_file = root / "src/main/java/dev/physrealism/mc/Settings.java"
+              settings = settings_file.read_text()
+              if "public static List<String> keys()" not in settings:
+                  insertion_point = "    public static double get(String key) {"
+                  if settings.count(insertion_point) != 1:
+                      raise SystemExit(f"Could not find Settings.get in {settings_file}")
+                  accessor = (
+                      "    public static List<String> keys() {\n"
+                      "        return List.copyOf(OPTIONS.keySet());\n"
+                      "    }\n\n"
+                  )
+                  settings_file.write_text(settings.replace(insertion_point, accessor + insertion_point))
           PY
 
-      - name: Build mod
+      - name: Build Java ZIP project
         working-directory: project
         run: gradle build --stacktrace
+
+      - name: Build Bedrock-resource Java port
+        working-directory: mcaddon-port
+        run: gradle build --stacktrace
+
+      - name: Stage named JARs
+        run: |
+          mkdir -p release-jars
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          for source, target in (
+              (Path("project/build/libs"), Path("release-jars/physics-realism-0.9.0-zip-project.jar")),
+              (Path("mcaddon-port/build/libs"), Path("release-jars/physics-realism-0.9.0-mcaddon-port.jar")),
+          ):
+              jars = [path for path in source.glob("*.jar") if not path.name.endswith("-sources.jar")]
+              if len(jars) != 1:
+                  raise SystemExit(f"Expected exactly one runtime JAR in {source}, found {jars}")
+              shutil.copy2(jars[0], target)
+          PY
 
       - name: Read mod version
         id: mod
         run: |
-          version="$(sed -n "s/^version = '\\([0-9.]*\\)'$/\\1/p" project/build.gradle)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version=0.9.0" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: physics-realism-${{ steps.mod.outputs.version }}
-          path: project/build/libs/*.jar
+          name: physics-realism-${{ steps.mod.outputs.version }}-both-jars
+          path: release-jars/*.jar
           if-no-files-found: error
 
       - name: Publish JAR to GitHub Releases
@@ -78,10 +105,10 @@ jobs:
         run: |
           tag="v$VERSION"
           if gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            gh release upload "$tag" project/build/libs/*.jar --clobber
+            gh release upload "$tag" release-jars/*.jar --clobber
           else
-            gh release create "$tag" project/build/libs/*.jar \
+            gh release create "$tag" release-jars/*.jar \
               --target "$GITHUB_SHA" \
               --title "Physics Realism $tag" \
-              --notes "Fabric mod for Minecraft 26.2."
+              --notes "Two Fabric 26.2 JARs: the Java ZIP project and a separate build with Bedrock Resource Pack textures/audio imported. Bedrock JavaScript behavior is not included in the mcaddon-port JAR. Do not install both JARs together."
           fi
