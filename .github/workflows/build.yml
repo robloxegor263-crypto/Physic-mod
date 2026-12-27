@@ -3,7 +3,7 @@ name: Build Fabric mod
 on:
   push:
     paths:
-      - "physrealism-fabric-26.2-upd8.zip"
+      - "physrealism-fabric-26.2-upd9.zip"
       - "Physics_Realism_5_18.mcaddon"
       - "scripts/prepare_mcaddon_port.py"
       - ".github/workflows/build.yml"
@@ -28,7 +28,7 @@ jobs:
           gradle-version: "9.5.1"
 
       - name: Unpack mod project
-        run: unzip -q physrealism-fabric-26.2-upd8.zip -d project
+        run: unzip -q physrealism-fabric-26.2-upd9.zip -d project
 
       - name: Prepare Java and Bedrock-resource projects
         run: |
@@ -46,7 +46,7 @@ jobs:
               old_version = "version = '0.1.0'"
               if build.count(old_version) != 1:
                   raise SystemExit(f"Expected one version declaration in {build_file}")
-              build_file.write_text(build.replace(old_version, "version = '0.9.0'"))
+              build_file.write_text(build.replace(old_version, "version = '1.0.0'"))
 
               settings_file = root / "src/main/java/dev/physrealism/mc/Settings.java"
               settings = settings_file.read_text()
@@ -78,8 +78,8 @@ jobs:
           import shutil
 
           for source, target in (
-              (Path("project/build/libs"), Path("release-jars/physics-realism-0.9.0-zip-project.jar")),
-              (Path("mcaddon-port/build/libs"), Path("release-jars/physics-realism-0.9.0-mcaddon-port.jar")),
+              (Path("project/build/libs"), Path("release-jars/physics-realism-1.0.0-zip-project.jar")),
+              (Path("mcaddon-port/build/libs"), Path("release-jars/physics-realism-1.0.0-mcaddon-port.jar")),
           ):
               jars = [path for path in source.glob("*.jar") if not path.name.endswith("-sources.jar")]
               if len(jars) != 1:
@@ -90,7 +90,7 @@ jobs:
       - name: Read mod version
         id: mod
         run: |
-          echo "version=0.9.0" >> "$GITHUB_OUTPUT"
+          echo "version=1.0.0" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -110,5 +110,5 @@ jobs:
             gh release create "$tag" release-jars/*.jar \
               --target "$GITHUB_SHA" \
               --title "Physics Realism $tag" \
-              --notes "Two Fabric 26.2 JARs: the Java ZIP project and a separate build with Bedrock Resource Pack textures/audio imported. Bedrock JavaScript behavior is not included in the mcaddon-port JAR. Do not install both JARs together."
+              --notes "Two Fabric 26.2 JARs: the Java project from upd9 and a separate build with Bedrock Resource Pack textures/audio imported into the Java assets. Existing Java gameplay code is included; Bedrock JavaScript behavior is not included. Do not install both JARs together."
           fi

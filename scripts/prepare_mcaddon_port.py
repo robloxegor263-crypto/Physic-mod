@@ -30,27 +30,31 @@ def safe_resource_path(value: str) -> PurePosixPath | None:
     return path
 
 
-def copy_bedrock_assets(pack: zipfile.ZipFile, project: Path) -> tuple[int, int, int]:
+def copy_bedrock_assets(pack: zipfile.ZipFile, project: Path) -> tuple[int, int, int, int]:
     names = set(pack.namelist())
-    catalog_path = "textures/terrain_texture.json"
-    if catalog_path not in names:
-        raise ValueError(f"Resource pack is missing {catalog_path}")
-
-    catalog = json.loads(pack.read(catalog_path))
-    texture_data = catalog.get("texture_data", {})
     native_texture_root = project / "src/main/resources/assets/phys/textures"
-    mapped = 0
+    mapped_blocks = 0
+    mapped_items = 0
 
-    for texture_type in ("block", "item"):
+    for texture_type, catalog_path in (
+        ("block", "textures/terrain_texture.json"),
+        ("item", "textures/item_texture.json"),
+    ):
+        if catalog_path not in names:
+            raise ValueError(f"Resource pack is missing {catalog_path}")
+        catalog = json.loads(pack.read(catalog_path))
+        texture_data = catalog.get("texture_data", {})
         native_dir = native_texture_root / texture_type
         for target in native_dir.glob("*.png"):
-            key = f"phys_{target.stem}"
-            entry = texture_data.get(key)
+            entry = texture_data.get(f"phys_{target.stem}")
             source = resolve_texture(entry.get("textures")) if isinstance(entry, dict) else None
             source_path = safe_resource_path(f"{source}.png") if source else None
             if source_path and str(source_path) in names:
                 target.write_bytes(pack.read(str(source_path)))
-                mapped += 1
+                if texture_type == "block":
+                    mapped_blocks += 1
+                else:
+                    mapped_items += 1
 
     copied_textures = 0
     for name in sorted(names):
@@ -72,7 +76,40 @@ def copy_bedrock_assets(pack: zipfile.ZipFile, project: Path) -> tuple[int, int,
         target.write_bytes(pack.read(name))
         copied_sounds += 1
 
-    return mapped, copied_textures, copied_sounds
+    return mapped_blocks, mapped_items, copied_textures, copied_sounds
+
+
+def verify_content_coverage(behavior_pack: zipfile.ZipFile, project: Path) -> tuple[int, int]:
+    java_content = project / "src/main/resources/phys_content.tsv"
+    if not java_content.is_file():
+        raise ValueError(f"Java project is missing {java_content}")
+    java_blocks: set[str] = set()
+    java_items: set[str] = set()
+    for line in java_content.read_text(encoding="utf-8").splitlines():
+        fields = line.split("\t")
+        if fields[0] == "block":
+            java_blocks.add(fields[1])
+        elif fields[0] == "item":
+            java_items.add(fields[1])
+
+    bedrock_blocks = {
+        PurePosixPath(name).stem
+        for name in behavior_pack.namelist()
+        if name.startswith("blocks/") and name.endswith(".json")
+    }
+    bedrock_items = {
+        PurePosixPath(name).stem
+        for name in behavior_pack.namelist()
+        if name.startswith("items/") and name.endswith(".json")
+    }
+    missing_blocks = bedrock_blocks - java_blocks
+    missing_items = bedrock_items - java_items
+    if missing_blocks or missing_items:
+        raise ValueError(
+            f"Java registry is missing Bedrock content: blocks={sorted(missing_blocks)}, "
+            f"items={sorted(missing_items)}"
+        )
+    return len(bedrock_blocks), len(bedrock_items)
 
 
 def main() -> None:
@@ -87,16 +124,22 @@ def main() -> None:
     shutil.copytree(args.project, args.output)
 
     with zipfile.ZipFile(args.mcaddon) as addon:
+        behavior_bytes = addon.read("Physics_BP.mcpack")
         resource_bytes = addon.read("Physics_RP.mcpack")
+    with zipfile.ZipFile(io.BytesIO(behavior_bytes)) as behavior_pack:
+        blocks, items = verify_content_coverage(behavior_pack, args.project)
     with zipfile.ZipFile(io.BytesIO(resource_bytes)) as resource_pack:
-        mapped, textures, sounds = copy_bedrock_assets(resource_pack, args.output)
+        mapped_blocks, mapped_items, textures, sounds = copy_bedrock_assets(resource_pack, args.output)
 
     note = (
-        "Physics Realism Bedrock resource import\n"
-        f"Mapped Bedrock textures onto Java block/item assets: {mapped}\n"
+        "Physics Realism Bedrock-to-Java resource import\n"
+        f"Java project registry covers Bedrock block IDs: {blocks}\n"
+        f"Java project registry covers Bedrock item IDs: {items}\n"
+        f"Mapped Bedrock textures onto Java block assets: {mapped_blocks}\n"
+        f"Mapped Bedrock textures onto Java item assets: {mapped_items}\n"
         f"Copied additional Bedrock textures: {textures}\n"
         f"Copied Bedrock audio files: {sounds}\n"
-        "Gameplay code is the Java project; Bedrock JavaScript behavior is not included.\n"
+        "Gameplay code is the Java ZIP project. Bedrock JavaScript behavior is not included.\n"
     )
     metadata = args.output / "src/main/resources/assets/phys/mcaddon-port.txt"
     metadata.parent.mkdir(parents=True, exist_ok=True)
