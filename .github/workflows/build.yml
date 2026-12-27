@@ -3,7 +3,7 @@ name: Build Fabric mod
 on:
   push:
     paths:
-      - "physrealism-fabric-26.2upd.zip"
+      - "physrealism-fabric-26.2upd3.zip"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -26,7 +26,7 @@ jobs:
           gradle-version: "9.5.1"
 
       - name: Unpack mod project
-        run: unzip -q physrealism-fabric-26.2upd.zip -d project
+        run: unzip -q physrealism-fabric-26.2upd3.zip -d project
 
       - name: Set release version
         run: |
@@ -38,7 +38,7 @@ jobs:
           old_version = "version = '0.1.0'"
           if build.count(old_version) != 1:
               raise SystemExit("Expected exactly one version declaration for 0.1.0")
-          build_file.write_text(build.replace(old_version, "version = '0.4.0'"))
+          build_file.write_text(build.replace(old_version, "version = '0.5.0'"))
           PY
 
       - name: Build mod
